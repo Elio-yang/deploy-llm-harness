@@ -1,0 +1,24 @@
+<template id="yang-welcome">
+  <section class="yang-intro" aria-label="Model and deployment">
+    <h1><img src="./yang/qwen.svg" alt="">Qwen4</h1>
+    <div class="yang-model">35B-A3B <i></i> Heretic v3 <i></i> Q8 <i></i> 1M context</div>
+    <div class="yang-stack">
+      <span><img class="yang-llama" src="./yang/llama.svg" alt="">llama.cpp</span>
+      <span><img src="./yang/{{icon}}" alt="">{{chip}}</span>
+      <span class="yang-credit">Deployed by <strong>Yang</strong></span>
+    </div>
+  </section>
+</template>
+<div id="yang-terminal">
+  <a href="http://127.0.0.1:{{port}}/" target="_blank" rel="noopener noreferrer" aria-label="Open remote terminal for {{host}} in a new tab">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 6 6 6-6 6m8 0h6"/></svg>
+    Terminal
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+  </a>
+  <button type="button" popovertarget="yang-info" aria-label="Terminal setup for {{host}}">?</button>
+</div>
+<div popover id="yang-info">
+  <strong>SSH terminal · {{host}}</strong>
+  <p>Keep the terminal-enabled SSH tunnel open on your Mac. Click Terminal and sign in as <strong>terminal</strong> using the temporary password shown in your SSH window.</p>
+  <p>The chat-only tunnel connects to the model. It has no shell access.</p>
+</div>

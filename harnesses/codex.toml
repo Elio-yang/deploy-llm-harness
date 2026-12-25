@@ -1,0 +1,18 @@
+model = "qwen4-v3-q8"
+model_provider = "local_qwen4"
+model_context_window = 1048576
+model_reasoning_effort = "xhigh"
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+web_search = "disabled"
+check_for_update_on_startup = false
+
+[model_providers.local_qwen4]
+name = "Local Qwen4"
+base_url = "http://127.0.0.1:8080/v1"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+
+[analytics]
+enabled = false

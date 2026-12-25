@@ -1,0 +1,40 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "local/qwen4-v3-q8",
+  "small_model": "local/qwen4-v3-q8",
+  "enabled_providers": ["local"],
+  "share": "disabled",
+  "autoupdate": false,
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Local Qwen4",
+      "options": {
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "apiKey": "local-only"
+      },
+      "models": {
+        "qwen4-v3-q8": {
+          "name": "Qwen4 Heretic v3 Q8",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": { "context": 1048576, "output": 8192 },
+          "options": { "reasoningEffort": "xhigh" }
+        }
+      }
+    }
+  },
+  "permission": {
+    "*": "ask",
+    "read": { "*": "allow", "*.env": "deny", "*.env.*": "deny" },
+    "glob": "allow",
+    "grep": "allow",
+    "list": "allow",
+    "external_directory": "deny",
+    "bash": "ask",
+    "edit": "ask",
+    "webfetch": "ask",
+    "websearch": "deny",
+    "task": "deny"
+  }
+}

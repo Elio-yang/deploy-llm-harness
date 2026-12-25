@@ -1,0 +1,93 @@
+.yang-intro {
+    display: grid;
+    justify-items: center;
+    color: var(--foreground, inherit);
+    isolation: isolate;
+    position: relative;
+    padding: 16px 0 4px;
+}
+.yang-intro::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -48px 0 0;
+    background: radial-gradient(circle, currentColor .8px, transparent 1px) center / 13px 13px;
+    mask-image: radial-gradient(ellipse 370px 106px at 50% 47%, transparent 30%, black 53%, transparent 100%);
+    color: #7966e7;
+    opacity: .26;
+    pointer-events: none;
+}
+.yang-intro h1 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: clamp(34px, 4vw, 49px);
+    line-height: 1.1;
+    font-weight: 650;
+    letter-spacing: -.055em;
+}
+.yang-intro h1 img {
+    width: 1.12em;
+    height: 1.12em;
+    filter: hue-rotate(11deg) saturate(.85);
+}
+.yang-model, .yang-stack, .yang-stack span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.yang-model { margin-top: 14px; gap: 12px; font-size: 16px; font-weight: 450; letter-spacing: -.015em; }
+.yang-model i { height: 3px; width: 3px; border-radius: 50%; background: currentColor; opacity: .42; }
+.yang-stack { margin-top: 18px; gap: 16px; color: #64646e; font-size: 14px; }
+.yang-stack span { gap: 6px; line-height: 20px; white-space: nowrap; }
+.yang-stack span + span::before {
+    content: ""; background: currentColor; opacity: .3; width: 1px; height: 14px; margin-right: 10px;
+}
+.yang-stack strong { color: #34343a; font-weight: 570; }
+.yang-stack img { width: 20px; height: 20px; }
+.yang-stack img.yang-llama { width: 17px; }
+.dark .yang-llama { filter: invert(1); }
+.dark .yang-intro h1 img { filter: brightness(1.9) saturate(.55) hue-rotate(12deg) brightness(1.85); }
+.dark .yang-stack, .dark #yang-info p { color: #b3b3be; }
+.dark .yang-stack strong { color: #ececf2; }
+.dark #yang-terminal, .dark #yang-info { border-color: #3b3b40; background: #19191c; }
+.dark #yang-terminal button::before { background: #424248; }
+#yang-terminal {
+    position: fixed; top: calc(16px + var(--titlebar-area-height, 0px) + var(--chat-tabs-offset, 0px));
+    right: 20px; display: flex; align-items: center; z-index: 12;
+    border-radius: 12px; border: 1px solid var(--border, #ddd);
+    background: var(--background, Canvas); color: var(--foreground, CanvasText);
+    box-shadow: 0 2px 4px #00000005; font-size: 13px; font-weight: 500;
+}
+#yang-terminal a, #yang-terminal button { display: flex; align-items: center; height: 34px; cursor: pointer; }
+#yang-terminal a { padding: 0 9px 0 12px; gap: 6px; text-decoration: none; color: inherit; }
+#yang-terminal svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#yang-terminal svg:last-child { opacity: .55; width: 13px; }
+#yang-terminal button { width: 29px; justify-content:center; position: relative; color: var(--muted-foreground); }
+#yang-terminal button::before { content:""; position:absolute; left:0; height:14px; width:1px; background:var(--border,#ddd); }
+#yang-terminal a:hover, #yang-terminal button:hover { color: #8070ec; }
+#yang-info {
+    margin: 0; inset: calc(60px + var(--titlebar-area-height, 0px) + var(--chat-tabs-offset, 0px)) 20px auto auto;
+    width: min(308px, 88vw); padding: 18px; border-radius: 14px; line-height: 1.55; font-size: 14px;
+    background: var(--background, Canvas); color: var(--foreground, CanvasText);
+    border: 1px solid var(--border, #ddd); box-shadow: 0 8px 30px #0002;
+}
+#yang-info p { margin-top: .65em; color: var(--muted-foreground); }
+@media (max-width: 1180px) {
+    body:not(:has(.chat-screen .block\! .yang-intro)) #yang-terminal { display:none; }
+}
+@media (max-width: 600px) {
+    #yang-terminal { right: 14px; }
+    .yang-model { font-size: 14px; gap: 8px; margin-top: 12px; }
+    .yang-stack { flex-wrap: wrap; gap: 10px; margin-top: 16px; font-size: 13px; }
+    .yang-stack .yang-credit { flex-basis: 100%; }
+    .yang-stack .yang-credit::before { display: none; }
+    .yang-stack span + span::before { margin-right: 4px; }
+}
+@media (max-height: 535px) {
+    .yang-intro { padding: 0; }
+    .yang-intro h1 { font-size: 29px; }
+    .yang-model { margin-top: 4px; font-size: 13px; }
+    .yang-stack { margin-top: 6px; font-size: 12px; }
+    .yang-intro::before { display:none; }
+}
