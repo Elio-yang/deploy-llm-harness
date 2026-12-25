@@ -1,6 +1,7 @@
 """Test the private socket directly without opening any TCP ports or reading user data."""
 import base64
 import getpass
+import json
 import http.client
 import os
 from pathlib import Path
@@ -34,16 +35,16 @@ def check(base, port):
             os._exit(1)
         os._exit(0)
 
-    def request(path="/", address=host, headers=None):
+    def request(path="/", address=host, headers=None, method="GET"):
         conn = http.client.HTTPConnection(address)
         conn.sock = socket.socket(socket.AF_UNIX)
         conn.sock.settimeout(5)
         conn.sock.connect(str(endpoint))
-        conn.request("GET", path, headers=headers or {})
+        conn.request(method, path, headers=headers or {})
         response = conn.getresponse()
-        response.read()
+        content = response.read()
         conn.close()
-        return response.status
+        return response.status, response.headers, content
 
     def ws(headers, source):
         s = socket.socket(socket.AF_UNIX)
@@ -93,17 +94,63 @@ def check(base, port):
             assert pwd not in Path(f"/proc/{child}/cmdline").read_bytes()
             assert pwd not in Path(f"/proc/{child}/environ").read_bytes()
             assert f"pid={child}," not in listeners
-        assert request() == request("/token") == 401
-        assert request(headers={"Authorization": "Basic dGVybWluYWw6d3Jvbmc="}) == 401
-        assert request(address="example.invalid", headers=auth) == 403
-        assert request(headers={**auth, "Origin": "https://example.invalid"}) == 403
-        assert request(headers=auth) == request("/token", headers=auth) == 200
-        for hdr, src in [({}, origin), (auth, "http://example.invalid"), (auth, None)]:
+        chat = f"http://127.0.0.1:{session.CHAT_PORTS[port]}"
+        status, headers, body = request()
+        assert status == 200 and b"<html" in body.lower(), ("index", status)
+        assert "WWW-Authenticate" not in headers and "Access-Control-Allow-Origin" not in headers
+        csp = headers["Content-Security-Policy"]
+        assert f"frame-ancestors {chat};" in csp
+        assert "script-src 'self';" in csp
+        assert f"connect-src 'self' ws://{host};" in csp
+        for name in ("terminal.js", "terminal.css", "xterm.css", "xterm.js", "addon-fit.js", "qwen.svg"):
+            status, headers, body = request("/" + name)
+            assert status == 200 and body, name
+            assert "WWW-Authenticate" not in headers
+            assert "Access-Control-Allow-Origin" not in headers
+        assert request("/session.py")[0] == 403
+        assert request("/token")[0] == 403
+        assert request("/session")[0] == 403
+        assert request("/ready")[0] == 403
+        assert request(address="example.invalid")[0] == 403
+        assert request(address="127.0.0.1:19999")[0] == 403
+        status, headers, _ = request("/ready", headers={"Origin": chat})
+        assert status == 204 and headers["Access-Control-Allow-Origin"] == chat
+        assert "Access-Control-Allow-Credentials" not in headers
+        assert "WWW-Authenticate" not in headers
+        assert headers["Cache-Control"] == "no-store"
+        assert request("/ready", headers={"Origin": origin})[0] == 403
+        assert request("/ready", headers={"Origin": "https://example.invalid"})[0] == 403
+        wrong = {"Authorization": "Basic dGVybWluYWw6d3Jvbmc="}
+        for hdr in (auth, {"Origin": origin}, {**auth, "Origin": chat},
+                    {**auth, "Origin": "https://example.invalid"}, {**wrong, "Origin": origin}):
+            status, headers, body = request("/session", headers=hdr, method="POST")
+            assert status == 403 and b'"token"' not in body, ("invalid login", status)
+            assert "WWW-Authenticate" not in headers and "Access-Control-Allow-Origin" not in headers
+        status, headers, body = request("/session", headers={**auth, "Origin": origin}, method="POST")
+        assert status == 200 and headers["Content-Type"].startswith("application/json")
+        assert "Set-Cookie" not in headers and "WWW-Authenticate" not in headers
+        assert "Access-Control-Allow-Origin" not in headers and headers["Cache-Control"] == "no-store"
+        token = json.loads(body)["token"]
+        assert re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
+        for child in children:
+            assert token.encode() not in Path(f"/proc/{child}/cmdline").read_bytes()
+            assert token.encode() not in Path(f"/proc/{child}/environ").read_bytes()
+        for file in base.rglob("*"):
+            if file.is_file():
+                content = file.read_bytes()
+                assert pwd not in content and token.encode() not in content
+        protocol = {"Sec-WebSocket-Protocol": f"tty, session.{token}"}
+        for hdr, src in [({}, origin), (auth, origin), (protocol, chat),
+                         ({"Sec-WebSocket-Protocol": "tty, session.wrong"}, origin),
+                         (protocol, "http://example.invalid"), (protocol, None)]:
             with ws(hdr, src) as stream:
-                assert b" 101 " not in stream.recv(2048)
-        print("PASS: private Unix sockets, no TCP or UDP listeners, credentials and origins")
-        with ws(auth, origin) as stream:
-            receive_until(stream, b" 101 ")
+                response = receive_until(stream, b"\r\n\r\n")
+                assert b" 403 " in response and b"www-authenticate" not in response.lower()
+        print("PASS: private sockets, no network listeners, static UI, CORS, CSP and session controls")
+        with ws(protocol, origin) as stream:
+            response = receive_until(stream, b"\r\n\r\n")
+            assert b" 101 " in response and b"sec-websocket-protocol: tty\r\n" in response.lower()
+            assert token.encode() not in response
             send(stream, b'{"AuthToken":"","columns":80,"rows":24}')
             receive_until(stream, b"READY> ")
             send(stream, b"0pwd; echo TERMINAL-$((8+1))\r")
@@ -130,4 +177,4 @@ if __name__ == "__main__":
         raise SystemExit("Use normal, unprivileged Python without -O.")
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="qterm-verify-") as tmp:
-        check(Path(tmp), session.PORTS[os.uname().machine])
+        check(Path(tmp), session.PORTS[session.platform.machine()])

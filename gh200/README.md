@@ -49,7 +49,7 @@ python3 -B bench.py full:grace:1048576:2:f16:8:512:extra
 python3 -B summary.py
 ```
 
-For a running idle trial, the following check uses an isolated Firefox context, synthetic prompts and an in-memory browser profile. Install Playwright and its Firefox browser in a test environment. The test inspects the terminal link without opening a shell.
+For a running idle trial, the following check uses an isolated Firefox context, synthetic prompts and an in-memory browser profile. Install Playwright and its Firefox browser in a test environment. The test inspects the terminal sidebar control without opening a shell.
 
 ```bash
 python3 -B check_ui.py --welcome --history

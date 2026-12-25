@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Qwen terminal</title>
+  <link rel="icon" href="/qwen.svg">
+  <link rel="stylesheet" href="/xterm.css">
+  <link rel="stylesheet" href="/terminal.css">
+  <script defer src="/xterm.js"></script>
+  <script defer src="/addon-fit.js"></script>
+  <script defer src="/terminal.js"></script>
+</head>
+<body>
+  <main id="login">
+    <div class="card">
+      <header>
+        <div class="mark">
+          <img src="/qwen.svg" width="45" height="45" alt="">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 6 6 6-6 6m8 0h6"/></svg>
+        </div>
+        <h1>Qwen terminal</h1>
+        <div class="destination">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/>
+          </svg>
+          Private SSH <span>·</span> <strong class="host"></strong>
+        </div>
+      </header>
+      <form id="signin" method="post" action="/session" autocomplete="off">
+        <label for="user">Username</label>
+        <div class="field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>
+          <input id="user" value="terminal" autocomplete="off" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        </div>
+        <label for="password">Temporary password</label>
+        <div class="field">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="16.5" cy="7.5" r="5"/><path d="m12.4 10.5-10 10v1h5l1-2.8 3.1-.4.4-3.1 3.7-3.1"/>
+          </svg>
+          <input type="password" id="password" autocomplete="off" maxlength="256" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="From your SSH window" required>
+          <button type="button" id="reveal" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/>
+              <circle cx="12" cy="12" r="3"/><path class="strike" d="M3 3l18 18"/>
+            </svg>
+          </button>
+        </div>
+        <p id="feedback" role="status" aria-live="polite"></p>
+        <button type="submit" id="connect">
+          <span>Connect to terminal</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+        </button>
+      </form>
+      <details>
+        <summary>Where do I find the password?</summary>
+        <p>The terminal launcher prints a temporary password in your Mac SSH window. Keep that window open. Starting a new session creates a new password.</p>
+        <p>Use the username <strong>terminal</strong>. Never enter your university password here.</p>
+      </details>
+      <noscript>Enable JavaScript to open this terminal.</noscript>
+    </div>
+  </main>
+  <main id="shell" hidden>
+    <div class="bar">
+      <span class="indicator" aria-hidden="true"></span>
+      <strong class="host"></strong>
+      <span id="size"></span>
+      <button type="button" id="disconnect" title="Disconnect and clear terminal output">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9m5-6a8 8 0 1 1-10 0"/></svg>
+        Disconnect
+      </button>
+    </div>
+    <div id="screen"></div>
+  </main>
+</body>
+</html>

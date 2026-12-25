@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Remote owner-only supervisor. Both helpers need the same foreground SSH TTY.
+set -euo pipefail
+umask 077
+ulimit -c 0
+if [[ -z ${SSH_TTY:-} || ! -t 0 || $EUID -eq 0 || $(uname -m) != aarch64 ]]; then
+    echo 'Run the owner launcher through ssh -t on your GH200 host.' >&2
+    exit 1
+fi
+
+root=$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")
+terminal="$root/terminal/start.sh"
+workspace="$HOME/.local/share/qwen-workspace-service/current/start.sh"
+for helper in "$terminal" "$workspace"; do
+    [[ -x "$helper" ]] || { echo "Cannot run $helper" >&2; exit 1; }
+done
+
+children=()
+cleanup() {
+    trap - EXIT
+    trap '' HUP INT TERM
+    for pid in "${children[@]}"; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    wait || true
+}
+trap cleanup EXIT
+trap 'exit 0' HUP INT TERM
+
+printf '\nQwen4  http://127.0.0.1:18080/\nWait for both the Terminal password and Workspace code below.\n'
+# An explicit controlling TTY keeps bash from assigning /dev/null to background
+# jobs. Each helper displays its own secret directly and neither consumes input.
+"$terminal" </dev/tty &
+children+=("$!")
+"$workspace" </dev/tty &
+children+=("$!")
+if ! wait -n "${children[@]}"; then
+    echo 'A helper stopped. Check for an older Terminal or Workspace SSH window.' >&2
+    exit 1
+fi

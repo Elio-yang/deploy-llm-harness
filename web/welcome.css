@@ -1,93 +1,239 @@
-.yang-intro {
-    display: grid;
-    justify-items: center;
-    color: var(--foreground, inherit);
-    isolation: isolate;
-    position: relative;
-    padding: 16px 0 4px;
+/* Shared surfaces for the app shell, composer, research and project tools. */
+:root {
+  --ui-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
+  --ui-mono:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --surface-page:#fff; --surface-muted:#f5f5f6; --surface-card:#fff;
+  --lookup-paper:#fff; --lookup-panel:#f5f5f6; --lookup-line:#e5e5e7;
+  --lookup-text:#67676c; --lookup-ink:#4a4cb3; --lookup-accent:#f1f2fd;
+  --lookup-outline:#d4d6f6; --lookup-track:#bcbcc1; --accent-solid:#5759c6;
+  --tool-fg:#525257; --cta:#202022; --cta-hover:#38383a; --cta-fg:#fff;
+  --scrim:rgb(15 15 18 / .16);
+  --modal-depth:0 1px 3px #0000000a,0 12px 50px -8px #14141c26;
+  --composer-edge:#dedee1; --composer-focus:#ccccd1;
+  --composer-depth:0 1px 2px #10101808,0 4px 14px -5px #10101810;
 }
-.yang-intro::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: -48px 0 0;
-    background: radial-gradient(circle, currentColor .8px, transparent 1px) center / 13px 13px;
-    mask-image: radial-gradient(ellipse 370px 106px at 50% 47%, transparent 30%, black 53%, transparent 100%);
-    color: #7966e7;
-    opacity: .26;
-    pointer-events: none;
+:root.dark, .dark {
+  --surface-page:#1c1c1e; --surface-muted:#28282b; --surface-card:#262628;
+  --lookup-paper:#262628; --lookup-panel:#323235; --lookup-line:#414145;
+  --lookup-text:#b3b3b9; --lookup-ink:#babdff; --lookup-accent:#383854;
+  --lookup-outline:#565881; --lookup-track:#696970; --accent-solid:#9095fc;
+  --tool-fg:#d0d0d4; --cta:#f4f4f5; --cta-hover:white; --cta-fg:#18181b;
+  --scrim:rgb(0 0 0 / .34);
+  --modal-depth:0 2px 6px #0002,0 12px 50px #0003;
+  --composer-edge:#414144; --composer-focus:#535358;
+  --composer-depth:inset 0 1px #ffffff06,0 3px 10px #0001;
 }
+html, body, .chat-screen, button, input, textarea, select {
+  font-family:var(--ui-sans);
+  font-optical-sizing:auto;
+  -webkit-font-smoothing:antialiased;
+}
+body {letter-spacing:-.009em;}
+body :is(code,pre,kbd,samp,.font-mono,.code-block-wrapper pre *) {
+  font-family:var(--ui-mono); letter-spacing:0;
+}
+.chat-screen .markdown-content .markdown-block .code-block-wrapper {
+  background:var(--lookup-panel); border-radius:14px; box-shadow:none;
+  border:1px solid color-mix(in srgb,var(--lookup-line) 65%,transparent);
+}
+.chat-screen .markdown-content .code-block-wrapper :is(pre,code) {
+  font-family:var(--ui-mono); font-size:13.5px; line-height:1.62;
+}
+.chat-screen .markdown-content .code-block-header .code-language {
+  color:var(--lookup-text);font:500 12px/1.5 var(--ui-sans);text-transform:none;letter-spacing:0;
+}
+.chat-screen .markdown-content .code-block-actions button {color:var(--lookup-text);}
+.chat-screen .markdown-content .markdown-block :not(pre) > code:not([class]) {
+  color:inherit; font: .9em/1.5 var(--ui-mono);
+}
+.chat-message-user [data-slot="card"] {
+  background:var(--surface-muted); border:0; border-radius:18px;
+  box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none;
+}
+.chat-screen .cm-editor, .chat-screen .cm-scroller {font-family:var(--ui-sans);}
+.chat-screen .cm-placeholder {color:var(--lookup-text); opacity:.89;}
+.chat-screen .cm-content {letter-spacing:-.012em;}
+/* Opaque editing surface. Preserve edge-to-edge full-screen composition on phones. */
+html:not([data-chat-form-sheet]) .chat-screen .chat-form-surface {
+  border-radius:20px; box-shadow:var(--composer-depth),inset 0 0 0 1px var(--composer-edge);
+  background:var(--lookup-paper); backdrop-filter:none; -webkit-backdrop-filter:none;
+}
+html:not([data-chat-form-sheet]) .chat-screen .chat-form-surface:focus-within {
+  box-shadow:var(--composer-depth),inset 0 0 0 1px var(--composer-focus);
+}
+.chat-screen .chat-form-surface div:has(> .chat-form-input) {box-shadow:none;}
+.chat-form-surface :is(.file-upload-button,button[aria-label="Reasoning effort"],.qwen-picker) {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px; border:0;
+  background:none; box-shadow:none; color:var(--tool-fg); font-size:13px;
+  font-weight:480; border-radius:9px; min-height:32px; cursor:pointer;
+}
+.chat-form-surface .qwen-picker {padding:4px 6px; font-weight:530;}
+.chat-form-surface .qwen-picker svg {opacity:.7;}
+.chat-form-surface .file-upload-button svg {width:19px; height:19px; stroke-width:1.8;}
+.chat-form-surface :is(.file-upload-button,button[aria-label="Reasoning effort"],.qwen-picker):hover {
+  background:var(--lookup-panel); color:var(--foreground); box-shadow:none;
+}
+.chat-form-surface button[type="submit"] {
+  background:var(--cta); color:var(--cta-fg); box-shadow:none;
+}
+.chat-form-surface button[type="submit"]:disabled {opacity:.41;}
+.chat-screen .chat-form-surface .mr-auto:has(> .research-bar) {gap:3px;}
+.chat-form-surface .qwen-picker:focus-visible, #yang-terminal button:focus-visible {
+  outline:2px solid var(--accent-solid);outline-offset:1px;
+}
+@media(max-width:370px) {
+  .chat-form-surface div:has(> .mr-auto > .research-bar) {gap:4px; padding-inline:9px;}
+  .chat-screen .chat-form-surface .mr-auto:has(> .research-bar) {gap:1px;}
+  .chat-form-surface .qwen-picker {padding-inline:3px;}
+}
+@media (pointer:fine) {
+  .chat-screen .chat-form-surface button:not(:disabled) {transition:background-color 120ms,color 120ms;}
+  .chat-screen .chat-form-surface .chat-form-input {padding-top:3px;}
+}
+@media (pointer:coarse) {
+  .chat-form-surface .cm-content, .chat-form-surface .cm-placeholder {font-size:16px;}
+  .chat-form-surface :is(.research-bar button,.qwen-picker,button[aria-label="Reasoning effort"]) {min-height:36px;}
+}
+
+/* Keep the deployment identity separate from the editable area. */
+.yang-intro {display:grid; justify-items:center; position:relative; color:var(--foreground);container:welcome / inline-size;}
 .yang-intro h1 {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: clamp(34px, 4vw, 49px);
-    line-height: 1.1;
-    font-weight: 650;
-    letter-spacing: -.055em;
+  display:flex; align-items:center; gap:10px; font-size:36px; line-height:1.15;
+  font-weight:600; letter-spacing:-.046em;
 }
-.yang-intro h1 img {
-    width: 1.12em;
-    height: 1.12em;
-    filter: hue-rotate(11deg) saturate(.85);
+.yang-intro h1 img {height:1.06em; width:1.06em; filter:saturate(.72) hue-rotate(12deg);}
+.dark .yang-intro h1 img {filter:brightness(1.9) saturate(.52) hue-rotate(12deg) brightness(1.7);}
+.yang-model,.yang-details,.yang-stack,.yang-stack span,.yang-credit {
+  display:flex;align-items:center;justify-content:center;white-space:nowrap;
 }
-.yang-model, .yang-stack, .yang-stack span {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+.yang-model {margin-top:10px; gap:10px; font-size:14px; color:var(--lookup-text); font-weight:430;}
+.yang-model i {width:2.5px; height:2.5px; border-radius:50%; background:currentColor; opacity:.56;}
+.yang-details {
+  color:var(--lookup-text); gap:16px; font-size:12px; letter-spacing:0; line-height:18px;
+  margin-top:18px; flex-wrap:wrap; row-gap:6px;
 }
-.yang-model { margin-top: 14px; gap: 12px; font-size: 16px; font-weight: 450; letter-spacing: -.015em; }
-.yang-model i { height: 3px; width: 3px; border-radius: 50%; background: currentColor; opacity: .42; }
-.yang-stack { margin-top: 18px; gap: 16px; color: #64646e; font-size: 14px; }
-.yang-stack span { gap: 6px; line-height: 20px; white-space: nowrap; }
-.yang-stack span + span::before {
-    content: ""; background: currentColor; opacity: .3; width: 1px; height: 14px; margin-right: 10px;
+.yang-stack {gap:15px;}
+.yang-stack span {gap:5px;}
+.yang-stack img {width:16px;height:16px;}
+.yang-stack .yang-llama {width:13px;}
+.dark .yang-llama {filter:invert(1);}
+.yang-version {font-size:inherit; font-variant-numeric:tabular-nums;}
+.yang-credit {gap:3px;}
+.yang-credit strong {font-weight:520;color:var(--tool-fg);}
+.yang-credit i {padding:0 4px; font-style:normal;}
+@media (min-width:768px) and (min-height:590px) {
+  .yang-details {position:absolute; top:calc(100% + 2rem + var(--chat-form-height,102px)); width:100%;}
+  @container welcome (min-width:610px) {
+    .yang-credit::before {content:"";height:11px; width:1px; background:var(--lookup-line); margin-right:13px;}
+  }
 }
-.yang-stack strong { color: #34343a; font-weight: 570; }
-.yang-stack img { width: 20px; height: 20px; }
-.yang-stack img.yang-llama { width: 17px; }
-.dark .yang-llama { filter: invert(1); }
-.dark .yang-intro h1 img { filter: brightness(1.9) saturate(.55) hue-rotate(12deg) brightness(1.85); }
-.dark .yang-stack, .dark #yang-info p { color: #b3b3be; }
-.dark .yang-stack strong { color: #ececf2; }
-.dark #yang-terminal, .dark #yang-info { border-color: #3b3b40; background: #19191c; }
-.dark #yang-terminal button::before { background: #424248; }
+@media (max-width:767px), (max-height:589px) {
+  .yang-intro h1 {font-size:32px;}
+  .yang-details {flex-direction:column; margin-top:16px;}
+}
+@media (max-height:535px) {
+  .yang-intro h1 {font-size:26px;}
+  .yang-model,.yang-details {margin-top:5px;}
+  .yang-details {flex-direction:row;}
+}
+@media (max-width:370px) {
+  .yang-credit,.yang-details {font-size:11.5px;}
+  .yang-model {gap:7px; font-size:13px;}
+}
 #yang-terminal {
-    position: fixed; top: calc(16px + var(--titlebar-area-height, 0px) + var(--chat-tabs-offset, 0px));
-    right: 20px; display: flex; align-items: center; z-index: 12;
-    border-radius: 12px; border: 1px solid var(--border, #ddd);
-    background: var(--background, Canvas); color: var(--foreground, CanvasText);
-    box-shadow: 0 2px 4px #00000005; font-size: 13px; font-weight: 500;
+  position:fixed; top:calc(16px + var(--safe-area-top,0px) + var(--titlebar-area-height,0px) + var(--chat-tabs-offset,0px));
+  right:max(16px,env(safe-area-inset-right)); display:flex; align-items:center; gap:1px;
+  z-index:12; color:var(--tool-fg); font-size:13px; font-weight:480;
 }
-#yang-terminal a, #yang-terminal button { display: flex; align-items: center; height: 34px; cursor: pointer; }
-#yang-terminal a { padding: 0 9px 0 12px; gap: 6px; text-decoration: none; color: inherit; }
-#yang-terminal svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#yang-terminal svg:last-child { opacity: .55; width: 13px; }
-#yang-terminal button { width: 29px; justify-content:center; position: relative; color: var(--muted-foreground); }
-#yang-terminal button::before { content:""; position:absolute; left:0; height:14px; width:1px; background:var(--border,#ddd); }
-#yang-terminal a:hover, #yang-terminal button:hover { color: #8070ec; }
+#yang-terminal button {display:flex; align-items:center; height:35px;cursor:pointer; border-radius:9px;}
+#yang-open {padding:0 9px;gap:7px;}
+#yang-terminal svg,#yang-dock svg {width:18px;height:18px;stroke:currentColor; fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;}
+#yang-help {width:34px;justify-content:center;}
+#yang-help span {font:500 11px/15px var(--ui-sans); border:1.35px solid currentColor; width:16px; height:16px; border-radius:50%;}
+#yang-terminal button:hover {background:var(--lookup-panel); color:var(--foreground);}
 #yang-info {
-    margin: 0; inset: calc(60px + var(--titlebar-area-height, 0px) + var(--chat-tabs-offset, 0px)) 20px auto auto;
-    width: min(308px, 88vw); padding: 18px; border-radius: 14px; line-height: 1.55; font-size: 14px;
-    background: var(--background, Canvas); color: var(--foreground, CanvasText);
-    border: 1px solid var(--border, #ddd); box-shadow: 0 8px 30px #0002;
+  margin:0; inset:calc(58px + var(--safe-area-top,0px) + var(--titlebar-area-height,0px) + var(--chat-tabs-offset,0px)) 18px auto auto;
+  width:min(310px,90vw);padding:16px; border-radius:15px; line-height:1.55;font-size:13px;
+  background:var(--lookup-paper);color:var(--foreground); border:1px solid var(--lookup-line);box-shadow:var(--modal-depth);
 }
-#yang-info p { margin-top: .65em; color: var(--muted-foreground); }
-@media (max-width: 1180px) {
-    body:not(:has(.chat-screen .block\! .yang-intro)) #yang-terminal { display:none; }
+#yang-info p {margin-top:8px;color:var(--lookup-text);}
+/* Reserve the top controls' space even when a wide history pane pushes the thread right. */
+@media (min-width:768px) {
+  html:not(.project-open,.term-open) .chat-screen:has(.chat-message-user) {padding-top:32px;}
+  body:has(.chat-message-user) #yang-terminal {background:var(--surface-page);border-radius:10px;}
+  aside.is-expanded[class*="sidebar-surface"] {
+    box-shadow:none; border:1px solid var(--lookup-line); border-radius:14px;
+    backdrop-filter:none; background:color-mix(in srgb,var(--surface-muted) 76%,var(--surface-page));
+  }
 }
-@media (max-width: 600px) {
-    #yang-terminal { right: 14px; }
-    .yang-model { font-size: 14px; gap: 8px; margin-top: 12px; }
-    .yang-stack { flex-wrap: wrap; gap: 10px; margin-top: 16px; font-size: 13px; }
-    .yang-stack .yang-credit { flex-basis: 100%; }
-    .yang-stack .yang-credit::before { display: none; }
-    .yang-stack span + span::before { margin-right: 4px; }
+button[aria-label="Expand navigation"].sidebar-reveal-pin-top {
+  box-shadow:none; background:none; border:0; color:var(--tool-fg);
 }
-@media (max-height: 535px) {
-    .yang-intro { padding: 0; }
-    .yang-intro h1 { font-size: 29px; }
-    .yang-model { margin-top: 4px; font-size: 13px; }
-    .yang-stack { margin-top: 6px; font-size: 12px; }
-    .yang-intro::before { display:none; }
+@media (max-width:1180px) {
+  body:not(:has(.chat-screen .block\! .yang-intro)) #yang-terminal {right:64px;top:calc(12px + var(--safe-area-top,0px) + var(--chat-tabs-offset,0px));}
+  body:not(:has(.chat-screen .block\! .yang-intro)) :is(#yang-open span,#yang-help) {display:none;}
+}
+@media (max-width:767px) {
+  #yang-terminal {right:12px;}
+  #yang-terminal button {height:40px;}
+  .chat-screen .sidebar-reveal-pin-top:has(> p.truncate) {right:106px;left:60px;}
+  .chat-screen .sidebar-reveal-pin-top > p.truncate {font-size:15px; font-weight:520;}
+  html[data-chat-form-sheet] #yang-terminal {display:none;}
+}
+/* The dock is a sibling of the chat app, never a child of the text editor. */
+#yang-dock[hidden], #yang-dock [hidden] { display:none !important; }
+#yang-dock {
+  display:flex; flex-direction:column; width:var(--term-width); position:fixed;
+  top:0; bottom:0; right:0; z-index:38; isolation:isolate;
+  background:var(--lookup-paper); border-left:1px solid var(--lookup-line);
+  color:var(--foreground, CanvasText); text-align:left;
+}
+#yang-dock header {
+  display:flex; padding:env(safe-area-inset-top) 12px 0 18px; height:calc(46px + env(safe-area-inset-top)); gap:9px; align-items:center;
+  flex:none; border-bottom:1px solid var(--lookup-line); font-size:13px;
+}
+#yang-dock header strong {font-weight:600;}
+#yang-dock header span {color:var(--lookup-text); font-size:12px; margin-right:auto;}
+#yang-dock header button {
+  width:30px; height:30px; display:grid; place-items:center; border-radius:8px; cursor:pointer;
+}
+#yang-dock header button:hover {background:var(--lookup-panel);}
+#yang-dock button:focus-visible, #yang-terminal button:focus-visible {outline:2px solid var(--accent-solid);outline-offset:1px;}
+#yang-split {
+  width:9px; position:absolute; left:-5px; inset-block:0; cursor:col-resize;
+  touch-action:none; z-index:1;
+}
+#yang-split::before {
+  content:""; display:block; width:3px; height:100%; margin:auto; border-radius:4px;
+}
+#yang-split:hover::before, #yang-split:focus-visible::before, .term-resizing #yang-split::before {
+  background:var(--accent-solid);
+}
+.term-resizing {user-select:none; cursor:col-resize;}
+.term-resizing #yang-dock iframe {pointer-events:none;}
+#yang-notice {
+  display:grid; place-items:center; position:absolute; inset:calc(46px + env(safe-area-inset-top)) 0 0; overflow:auto;
+  background:var(--lookup-paper); padding:24px; z-index:1;
+}
+#yang-notice section {max-width:350px;}
+#yang-notice svg {
+  width:40px; height:40px; background:var(--lookup-accent);
+  color:var(--lookup-ink); padding:9px; border-radius:12px;
+}
+#yang-notice h2 {font-size:21px; font-weight:600; letter-spacing:-.035em; margin-top:16px; overflow-wrap:anywhere;}
+#yang-notice p {font-size:14px; line-height:1.5; margin-top:12px; color:var(--lookup-text);}
+#yang-retry {display:block; background:var(--cta); padding:10px 15px; border-radius:10px; font-size:14px; color:var(--cta-fg); margin:20px 0 12px; cursor:pointer;}
+#yang-repair small {color:var(--lookup-text); font-size:12px;}
+#yang-frame {min-height:0; flex:1;}
+#yang-frame iframe {display:block; width:100%;height:100%;border:0;}
+#yang-open.connected svg:first-child {color:#179560;}
+.term-open #yang-terminal {display:none;}
+.term-max #yang-dock {width:100%;z-index:65;}
+.term-max #yang-split {display:none;}
+@media (min-width:890px) {
+  html.term-open:not(.term-max) body {padding-right:var(--term-width);}
+}
+@media (max-width:889px) {
+  #yang-dock {width:100%; z-index:65;}
+  #yang-split, #yang-max {display:none !important;}
 }

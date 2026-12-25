@@ -1,0 +1,629 @@
+--- a/src/lib/stores/conversations/preferences.svelte.ts
++++ b/src/lib/stores/conversations/preferences.svelte.ts
+@@ -237,6 +237,9 @@
+ 	}
+ 
++	pendingResearch = $state<import('#lib/research/access.svelte.ts').Policy | null>(null);
++
+ 	/** Reload persisted defaults, e.g. when the active conversation is cleared. */
+ 	resetPending(): void {
++		this.pendingResearch = null;
+ 		this.pendingReasoningEffort = loadReasoningEffortDefault();
+ 		this.pendingCwd = null;
+--- a/src/lib/stores/conversations/index.svelte.ts
++++ b/src/lib/stores/conversations/index.svelte.ts
+@@ -7,4 +7,5 @@
+  * composed as {@link ConversationsStore.preferences}.
+  */
++import { allow } from '#lib/research/access.svelte.ts';
+ import { NEW_CHAT_TAB_ID, ROUTES } from '#lib/constants/index.ts';
+ import { MessageRole } from '#lib/enums/index.ts';
+@@ -336,4 +337,6 @@
+ 		});
+ 
++		if (!this.activeConversation && this.preferences.pendingResearch) allow(conversation.id, this.preferences.pendingResearch);
++		this.preferences.pendingResearch = null;
+ 		this.preferences.pendingCwd = null;
+ 		this.preferences.pendingGroupId = null;
+--- a/src/lib/stores/agentic/index.svelte.ts
++++ b/src/lib/stores/agentic/index.svelte.ts
+@@ -53,4 +53,8 @@
+ import { modelsStore } from '#lib/stores/models/index.svelte.ts';
+ import { settingsStore } from '#lib/stores/settings/index.svelte.ts';
++import { allow, access } from '#lib/research/access.svelte.ts';
++import { workspaceName, workspaceRun } from '#lib/research/workspace.svelte.ts';
++import { researchTools, researchRunner } from '#lib/research/research.ts';
++import { DeepResearch } from '#lib/research/deep.ts';
+ import { toolsStore } from '#lib/stores/tools.svelte.ts';
+ import type {
+@@ -190,4 +194,5 @@
+ 		conversationsStore.onConversationsDeleted((convIds) => {
+ 			for (const convId of convIds) {
++				allow(convId, null);
+ 				this.sessions.delete(convId);
+ 			}
+@@ -335,5 +340,22 @@
+ 
+ 		const agenticConfig = this.getConfig(settingsStore.config);
+-		const tools = await this.toolsFor(toolPolicy);
++		// Snapshot grants once. Only this chat can use them. No dispatch to
++		// llama-server's own file or shell tools.
++		const project = workspaceRun(conversationId, options.enableThinking === false
++			? 'off' : typeof options.reasoningEffort === 'string' ? options.reasoningEffort : 'xhigh');
++		const grant = project?.client ? undefined : access(conversationId);
++		const deep = grant?.policy.deep === true ? new DeepResearch(conversationId, grant.policy, !!project) : undefined;
++		const privateContext = !!project || messages.some(m =>
++			'toolCalls' in m && typeof m.toolCalls === 'string' && /run_command|write_file|edit_file|read_file|list_files/.test(m.toolCalls));
++		const search = grant ? researchRunner(conversationId, deep, privateContext) : undefined;
++		const runResearch: Tool['execute'] | undefined = (grant || project) ? async (call,context) => {
++			const execute = workspaceName(call.function.name) ? project?.execute : search;
++			return execute ? execute(call,context) : {content:'Tool unavailable in this chat.',isError:true};
++		} : undefined;
++		const tools = runResearch
++			? [...(grant ? researchTools(grant.policy) : []), ...(project ? project.tools : [])]
++			: await this.toolsFor(toolPolicy);
++		const signals = [signal, grant?.controller.signal, project?.grant].filter((s): s is AbortSignal => !!s);
++		if (runResearch) agenticConfig.maxTurns = Math.min(project && !deep ? 13 : 7, agenticConfig.maxTurns);
+ 
+ 		if (tools.length === 0) {
+@@ -367,6 +389,9 @@
+ 				conversationId,
+ 				messages: normalizedMessages,
+-				options,
+-				signal,
++				runResearch,
++				projectClient: project?.client,
++				deep,
++				options: deep ? { ...options, enableThinking: true, reasoningEffort: 'xhigh' } : options,
++				signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0],
+ 				tools
+ 			});
+@@ -389,4 +414,6 @@
+ 			});
+ 
++			project?.end();
++			deep?.close();
+ 			for (const cleanup of flowCleanups) {
+ 				try {
+@@ -450,4 +477,7 @@
+ 		options: AgenticFlowOptions;
+ 		tools: ReturnType<typeof toolsStore.getEnabledToolsForLLM>;
++		deep?: DeepResearch;
++		projectClient?: InferenceClient;
++		runResearch?: Tool['execute'];
+ 		agenticConfig: AgenticConfig;
+ 		callbacks: AgenticFlowCallbacks;
+@@ -473,9 +503,15 @@
+ 		const startedAt = this.sessions.get(conversationId)?.startedAt ?? Date.now();
+ 		const effectiveModel = options.model || modelsStore.models[0]?.model || '';
+-		const harness = createHarness(this.inferenceClient(options, conversationId));
++		const client = params.projectClient ?? this.inferenceClient(options, conversationId);
++		const work = params.deep ? this.inferenceClient({
++			...options,
++			max_tokens: Math.min(3072, options.max_tokens && options.max_tokens > 0 ? options.max_tokens : 3072)
++		}, conversationId) : undefined;
++		const harness = createHarness(params.deep && work
++			? params.deep.wrap(client, work, agenticConfig.maxTurns) : client);
+ 		const harnessTools: Tool[] = tools.map((definition) => ({
+ 			definition,
+-			execute: (toolCall, context) =>
+-				this.executeTool({ callbacks, context, conversationId, effectiveModel, toolCall })
++			execute: params.runResearch ?? ((toolCall, context) =>
++				this.executeTool({ callbacks, context, conversationId, effectiveModel, toolCall }))
+ 		}));
+ 		// result messages of streaming tools, created while the tool runs, by tool call id
+--- a/src/lib/components/app/chat/ChatScreen/ChatScreenForm.svelte
++++ b/src/lib/components/app/chat/ChatScreen/ChatScreenForm.svelte
+@@ -213,7 +213,15 @@
+ 	}
+ 
++	// A newly created chat can finish navigating while the user is
++	// already typing into a private cross-origin sign-in or draft.
++	function privatePanelOpen() {
++		return document.activeElement instanceof HTMLIFrameElement ||
++			document.documentElement.matches('.project-open,.term-open');
++	}
++
+ 	// Auto-focus must not steal focus already claimed elsewhere (e.g. the system
+ 	// message editor opened just before a navigation)
+ 	function focusFormUnlessCaptured() {
++		if (privatePanelOpen() || document.querySelector('dialog[open]')) return;
+ 		const active = document.activeElement;
+ 
+@@ -232,5 +240,5 @@
+ 		}
+ 
+-		if (disabled || deviceStore.isMobile || !shouldTypeToFocus(event)) return;
++		if (disabled || deviceStore.isMobile || privatePanelOpen() || !shouldTypeToFocus(event)) return;
+ 
+ 		chatFormRef?.focus();
+@@ -280,4 +288,5 @@
+ 		placeholder={isSystemMode ? 'System message...' : undefined}
+ 		showBackgroundTasks
++		researchControls={!isSystemMode}
+ 		systemMode={isSystemMode}
+ 	/>
+--- a/src/lib/stores/chat/index.svelte.ts
++++ b/src/lib/stores/chat/index.svelte.ts
+@@ -28,4 +28,5 @@
+ } from '#lib/enums/index.ts';
+ import { extensions } from '#lib/extensions/index.ts';
++import { figureMessages, figureHandoff } from '#lib/research/figure.ts';
+ import { ChatService } from '#lib/services/chat.service.ts';
+ import { DatabaseService } from '#lib/services/database.service.ts';
+@@ -465,5 +466,9 @@
+ 		}
+ 
+-		if (modelsStore.props.getReasoningEfforts(modelId).includes(effort)) {
++		// The GH Qwen template requires an explicit top-level off value even
++		// though off is absent from its advertised positive effort levels.
++		const qwenOff = effort === ReasoningEffort.OFF &&
++			(modelsStore.singleModelName ?? modelId) === 'qwen4-v3-q8';
++		if (qwenOff || modelsStore.props.getReasoningEfforts(modelId).includes(effort)) {
+ 			apiOptions.reasoningEffort = effort;
+ 		} else if (budgetTokens >= 0) {
+@@ -788,5 +793,5 @@
+ 	}
+ 
+-	async sendMessage(content: string, extras?: DatabaseMessageExtra[]): Promise<void> {
++	async sendMessage(content: string, extras?: DatabaseMessageExtra[], figure = false): Promise<void> {
+ 		if (!content.trim() && (!extras || extras.length === 0)) return;
+ 
+@@ -797,4 +802,7 @@
+ 			await conversationsStore.setConversationArchived(activeConv.id, false);
+ 
++		if (figure && activeConv && (this.isChatLoadingInternal(activeConv.id) ||
++			agenticStore.isRunning(activeConv.id))) return;
++
+ 		// If agentic loop is running, inject as a steering message instead of starting a new flow
+ 		if (activeConv && agenticStore.isRunning(activeConv.id)) {
+@@ -812,5 +820,5 @@
+ 
+ 		// a conversation at its threshold is compacted first, and the message goes out after it
+-		if (activeConv && (await this.compactBeforeSend(activeConv.id, content, extras))) return;
++		if (!figure && activeConv && (await this.compactBeforeSend(activeConv.id, content, extras))) return;
+ 
+ 		// Cancel any in-flight pre-encode request
+@@ -824,7 +832,7 @@
+ 
+ 		let isNewConversation = false;
+-
++		let target = activeConv?.id;
+ 		if (!activeConv) {
+-			await conversationsStore.createConversation();
++			target = await conversationsStore.createConversation();
+ 			isNewConversation = true;
+ 		}
+@@ -832,5 +840,5 @@
+ 		const currentConv = conversationsStore.activeConversation;
+ 
+-		if (!currentConv) return;
++		if (!currentConv || (figure && currentConv.id !== target)) return;
+ 
+ 		this.showErrorDialog(null);
+@@ -902,5 +910,6 @@
+ 				undefined,
+ 				undefined,
+-				settingsStore.config.titleGenerationUseLLM && isNewConversation ? content : undefined
++				settingsStore.config.titleGenerationUseLLM && isNewConversation ? content : undefined,
++				figure
+ 			);
+ 		} catch (error) {
+@@ -998,5 +1007,6 @@
+ 		onError?: (error: Error) => void,
+ 		modelOverride?: string | null,
+-		firstUserMessageContent?: string
++		firstUserMessageContent?: string,
++		figure = false
+ 	): Promise<void> {
+ 		// the ::model suffix in the stream identity is only for router mode, where it routes to the
+@@ -1334,6 +1344,11 @@
+ 		const toolPolicy = this.toolPolicy();
+ 
+-		// a plain chat sends the classic request below
+-		if (agentMode.enabled) {
++		// A figure draft is a single Qwen completion. No search, agent or
++		// workspace tools are offered, even in an already connected chat.
++		const handoff = figure ? figureHandoff(convId, abortController.signal, allMessages.at(-1)?.content ?? '', () =>
++			conversationsStore.activeConversation?.id === convId &&
++			conversationsStore.activeMessages.at(-1)?.id === assistantMessage.id
++		) : undefined;
++		if (agentMode.enabled && !figure) {
+ 			const agenticResult = await agenticStore.runAgenticFlow({
+ 				callbacks: streamCallbacks,
+@@ -1379,7 +1394,8 @@
+ 
+ 		await ChatService.sendMessage(
+-			allMessages,
++			figure ? figureMessages(allMessages) : allMessages,
+ 			{
+ 				...this.getApiOptions(),
++				...(figure ? { excludeReasoningFromContext: true, disableReasoningParsing: false, custom: undefined } : {}),
+ 				...(effectiveModel ? { model: effectiveModel } : {}),
+ 				onChunk: streamCallbacks.onChunk,
+@@ -1388,5 +1404,6 @@
+ 					reasoningContent?: string,
+ 					timings?: ChatMessageTimings,
+-					toolCalls?: string
++					toolCalls?: string,
++					finishReason?: string
+ 				) => {
+ 					const content = streamedContent || finalContent || '';
+@@ -1422,4 +1439,5 @@
+ 					}
+ 
++					if (handoff && finalContent === content) handoff(finalContent, finishReason, toolCalls);
+ 					if (onComplete) await onComplete(content);
+ 
+--- a/src/lib/utils/chat-commands.ts
++++ b/src/lib/utils/chat-commands.ts
+@@ -43,5 +43,5 @@
+ 		{
+ 			action: ChatFormCommandAction.MODEL,
+-			description: 'Select model',
++			description: 'Choose model and thinking level',
+ 			disabled: !options.showModelSelector,
+ 			name: 'model'
+--- a/src/lib/components/app/chat/ChatForm/ChatForm.svelte
++++ b/src/lib/components/app/chat/ChatForm/ChatForm.svelte
+@@ -1,3 +1,8 @@
+ <script lang="ts">
++	import { workspace } from '#lib/research/workspace.svelte.ts';
++	import { provideControls } from '#lib/research/controls.ts';
++	import { access } from '#lib/research/access.svelte.ts';
++	import ModelChooser from '#lib/research/ModelChooser.svelte';
++	import ResearchProgress from '#lib/research/ResearchProgress.svelte';
+ 	import ContextGaugeDrawer from './ChatFormContextGauge/ContextGaugeDrawer.svelte';
+ 	import { microphoneUnavailableReason, warmUpVoiceCapture } from '@ggml-org/llama-voice';
+@@ -97,4 +102,5 @@
+ 		/** List the conversation's background tasks under the form; one form on the page does. */
+ 		showBackgroundTasks?: boolean;
++		researchControls?: boolean;
+ 		showModelSelector?: boolean;
+ 		/** Writing the system message: the form takes the system message's dashed, muted look. */
+@@ -135,7 +141,8 @@
+ 		onUploadedFilesChange,
+ 		onValueChange,
+-		placeholder = 'Type a message...',
++		placeholder = 'Ask Qwen anything…',
+ 		showAddButton = true,
+ 		showBackgroundTasks = false,
++		researchControls = false,
+ 		showModelSelector = true,
+ 		systemMode = false,
+@@ -306,5 +313,5 @@
+ 		onCompact: () => chatStore.compactConversation(),
+ 		onSystemMessage: () => onSystemPromptClick?.({ files: uploadedFiles, message: value }),
+-		openModelSelector: openSelector,
++		openModelSelector: () => researchControls ? modelChooser?.open() : openSelector(),
+ 		// TODO: no typed pickers with an on-screen keyboard for now: each mobile browser moves
+ 		// the page its own way as it opens, so a list by the form can not stay clear of the
+@@ -410,5 +417,5 @@
+ 	let lastLength = 0;
+ 	let canBeSingleRow = $derived(
+-		!deviceStore.isMobile &&
++		!researchControls && !deviceStore.isMobile &&
+ 			!isExpanded &&
+ 			!voice.isActive &&
+@@ -623,5 +630,41 @@
+ 	}
+ 
++	let modelChooser: ModelChooser | undefined = $state(undefined);
++	provideControls({
++		get active() { return researchControls && modelsStore.singleModelName === 'qwen4-v3-q8'; },
++		get deep() {
++			const id = conversationsStore.activeConversation?.id;
++			return (id ? access(id)?.policy : conversationsStore.preferences.pendingResearch)?.deep === true;
++		},
++		openWorkspace: (model) => {
++			const owner = conversationsStore.activeConversation?.id;
++			void workspace.open(async () => {
++				if (owner !== conversationsStore.activeConversation?.id) return;
++				const id = owner ?? await conversationsStore.createConversation(undefined, {
++					message: value, files: [...uploadedFiles]
++				});
++				return id === conversationsStore.activeConversation?.id ? id : undefined;
++			}, model);
++		},
++		chooseModel: () => { void modelChooser?.open(); },
++		chooseThinking: () => { void modelChooser?.open(true); }
++	});
++
++	// Touch keyboards and pasted commands can bypass the inline slash picker.
++	function consumeModelCommand() {
++		if (!researchControls || !isModelSelectorShown || value.trim().toLowerCase() !== '/model') return false;
++		value = '';
++		onValueChange?.('');
++		pickers.handleCommandPickerClose();
++		void modelChooser?.open();
++		return true;
++	}
++
+ 	function handleKeydown(event: KeyboardEvent) {
++		if (event.key === KeyboardKey.ENTER && !event.shiftKey && !isIMEComposing(event) && consumeModelCommand()) {
++			event.preventDefault();
++			return;
++		}
++
+ 		// Pickers consume navigation/escape keys first; when consumed, skip
+ 		// the enter-to-submit logic below and keep the key from the editor.
+@@ -798,4 +841,5 @@
+ 	/** Sends the message; dictated text that is still being refined is sent refined. */
+ 	async function submit() {
++		if (consumeModelCommand()) return;
+ 		if (!canSubmit || disabled || hasLoadingAttachments || isSendWaiting) return;
+ 
+@@ -853,4 +897,5 @@
+ 
+ <svelte:body onkeydown={handleBodyKeydown} />
++{#if researchControls}<ModelChooser bind:this={modelChooser} onDone={refocusInput} />{/if}
+ 
+ {#snippet systemMessageLeading()}
+@@ -1026,4 +1071,5 @@
+ 
+ 				<!-- its own box, so the phone sheet can hold it by the bottom edge while it moves -->
++				{#if researchControls}<ResearchProgress />{/if}
+ 				<div bind:this={actionsEl} class={isSingleRow ? 'contents' : 'relative mt-auto'}>
+ 					{#if voice.isActive}
+@@ -1069,4 +1115,5 @@
+ 								: undefined}
+ 							{showAddButton}
++							{researchControls}
+ 							showModelControls={modelControlsInForm}
+ 							showModelSelector={isModelSelectorShown}
+--- a/src/lib/components/app/chat/ChatForm/ChatFormActions/ChatFormActions.svelte
++++ b/src/lib/components/app/chat/ChatForm/ChatFormActions/ChatFormActions.svelte
+@@ -1,3 +1,4 @@
+ <script lang="ts">
++	import ResearchBar from '#lib/research/ResearchBar.svelte';
+ 	import { Button } from '@ggml-org/llama-ui/ui/button';
+ 	import { LoaderCircle, SkipForward, Square, X } from '@lucide/svelte';
+@@ -57,4 +58,5 @@
+ 		};
+ 		showAddButton?: boolean;
++		researchControls?: boolean;
+ 		showModelSelector?: boolean;
+ 		/** Draws the context gauge and model selector here; off when the form shows them below. */
+@@ -97,4 +99,5 @@
+ 		onWorkingDirectoryClick,
+ 		showAddButton = true,
++		researchControls = false,
+ 		showModelControls = true,
+ 		showModelSelector = true,
+@@ -221,4 +224,5 @@
+ 		<div class={['flex items-center gap-2', inline ? 'order-first' : 'mr-auto']}>
+ 			<ChatFormActionsAdd />
++			{#if researchControls}<ResearchBar />{/if}
+ 		</div>
+ 	{/if}
+--- a/src/lib/components/app/chat/ChatForm/ChatFormActions/ChatFormActionReasoning.svelte
++++ b/src/lib/components/app/chat/ChatForm/ChatFormActions/ChatFormActionReasoning.svelte
+@@ -4,5 +4,6 @@
+ 	import * as DropdownMenu from '@ggml-org/llama-ui/ui/dropdown-menu';
+ 	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
+-	import { Check, Info, Lightbulb, LightbulbOff } from '@lucide/svelte';
++	import ToolIcon from '#lib/research/ToolIcon.svelte';
++	import { Check, Info } from '@lucide/svelte';
+ 	import { ICON_CLASS_DEFAULT, REASONING_EFFORT_LABELS } from '#lib/constants/index.ts';
+ 	import { ReasoningEffort } from '#lib/enums/index.ts';
+@@ -11,4 +12,6 @@
+ 	import type { ReasoningEffortLevel } from '#lib/types/index.ts';
+ 
++	import { useControls } from '#lib/research/controls.ts';
++	const controls = useControls();
+ 	const reasoning = useReasoningMenu();
+ 
+@@ -30,13 +33,8 @@
+ {#snippet triggerLabel()}
+ 	<span class="flex items-center gap-0.75 {reasoning.isOff ? 'text-muted-foreground' : ''}">
+-		{#if reasoning.isOff}
+-			<LightbulbOff class="size-3.25 max-md:size-icon-md shrink-0" />
+-		{:else}
+-			<Lightbulb class="size-3.25 max-md:size-icon-md shrink-0" />
+-		{/if}
+-
+-		{#if !isDefault}
+-			<span>{REASONING_EFFORT_LABELS[reasoning.currentEffort]}</span>
+-		{/if}
++		<ToolIcon kind={reasoning.isOff ? 'off' : isDefault || reasoning.currentEffort === ReasoningEffort.XHIGH
++			? 'xhigh' : reasoning.currentEffort === ReasoningEffort.LOW ? 'low' : 'high'} />
++		<span class="effort-name">{isDefault || reasoning.currentEffort === ReasoningEffort.XHIGH
++			? 'XHigh' : REASONING_EFFORT_LABELS[reasoning.currentEffort]}</span>
+ 	</span>
+ {/snippet}
+@@ -71,5 +69,15 @@
+ 
+ <!-- the level belongs to the chat, not to the model list -->
+-{#if isMobile}
++{#if controls?.active}
++	<Button type="button" aria-label="Reasoning effort" title="Choose thinking level or Deep research"
++		class="h-auto rounded-sm px-1 py-1 text-caption max-md:h-8" variant="ghost" onclick={controls.chooseThinking}>
++		{#if controls.deep}
++			<ToolIcon kind="deep" />
++			<span class="effort-name">Deep</span>
++		{:else}
++			{@render triggerLabel()}
++		{/if}
++	</Button>
++{:else if isMobile}
+ 	<Button
+ 		aria-label="Reasoning effort"
+--- a/src/lib/components/app/chat/ChatMessages/ChatMessage/ChatMessageToolCall/ChatMessageToolCallBlock.svelte
++++ b/src/lib/components/app/chat/ChatMessages/ChatMessage/ChatMessageToolCall/ChatMessageToolCallBlock.svelte
+@@ -1,3 +1,7 @@
+ <script lang="ts">
++	import { identify } from '#lib/research/research.ts';
++	import { workspaceName } from '#lib/research/workspace.svelte.ts';
++	import WorkspaceResult from '#lib/research/WorkspaceResult.svelte';
++	import ResearchSources from '#lib/research/ResearchSources.svelte';
+ 	import ChatMessageToolCallBlockDefault from './ChatMessageToolCallBlockDefault.svelte';
+ 	import ChatMessageToolCallBlockEditFile from './ChatMessageToolCallBlockEditFile.svelte';
+@@ -44,7 +48,13 @@
+ 		return isWebSearchToolName(section.toolName) && extractSearchQuery(section.toolArgs).length > 0;
+ 	});
++	const projectTool = $derived(workspaceName(section.toolName));
++	const kind = $derived(identify(section.toolName));
+ </script>
+ 
+-{#if isSearchCall}
++{#if projectTool}
++	<WorkspaceResult name={projectTool} {section} streaming={Boolean(isExecuting || isStreaming)} />
++{:else if kind}
++	<ResearchSources {kind} {section} active={Boolean(isExecuting || isStreaming)} />
++{:else if isSearchCall}
+ 	<ChatMessageToolCallBlockSearchResults {isStreaming} {onToggle} {open} {section} />
+ {:else if section.toolName === BuiltInTool.BROWSER_GET_DATETIME}
+--- a/src/lib/components/app/chat/ChatMessages/ChatMessageAgentTrace.svelte
++++ b/src/lib/components/app/chat/ChatMessages/ChatMessageAgentTrace.svelte
+@@ -1,4 +1,6 @@
+ <script lang="ts">
+ 	import ChatMessageToolCallBlock from './ChatMessage/ChatMessageToolCall/ChatMessageToolCallBlock.svelte';
++	import { workspaceName } from '#lib/research/workspace.svelte.ts';
++	import { identify } from '#lib/research/research.ts';
+ 	import ChatMessageToolCallGroup from './ChatMessage/ChatMessageToolCall/ChatMessageToolCallGroup.svelte';
+ 	import { parseExecShellCommandMeta } from './ChatMessage/ChatMessageToolCall/parsers/exec-shell-command';
+@@ -327,5 +329,9 @@
+ 
+ {#snippet renderItem(item: TraceItem)}
+-	{#if Array.isArray(item)}
++	{#if Array.isArray(item) && item.some(i => identify(sections[i].toolName) || workspaceName(sections[i].toolName))}
++		{#each item as index (index)}
++			{@render renderSection(sections[index], index)}
++		{/each}
++	{:else if Array.isArray(item)}
+ 		{@const groupOpen = isGroupExpanded(item)}
+ 		{@const loop = loopTiming(item)}
+--- a/src/lib/components/app/settings/SettingsChat/SettingsChat.svelte
++++ b/src/lib/components/app/settings/SettingsChat/SettingsChat.svelte
+@@ -1,3 +1,4 @@
+ <script lang="ts">
++	import DevelopmentLog from '#lib/research/DevelopmentLog.svelte';
+ 	import { DIVIDER_CLASS } from '@ggml-org/llama-ui/constants';
+ 	import { Button } from '@ggml-org/llama-ui/ui/button';
+@@ -437,4 +438,5 @@
+ 		>
+ 			{#if activeSection.slug === SETTINGS_SECTION_SLUGS.GENERAL}
++				<DevelopmentLog />
+ 				{@render essentials(displayFields)}
+ 
+--- a/src/lib/components/app/settings/SettingsSheet/SettingsSheet.svelte
++++ b/src/lib/components/app/settings/SettingsSheet/SettingsSheet.svelte
+@@ -15,4 +15,5 @@
+ 		useSheetPages
+ 	} from '@ggml-org/llama-ui/app/sheets';
++	import DevelopmentLog from '#lib/research/DevelopmentLog.svelte';
+ 	import { SHEET_CONTENT_CLASS } from '@ggml-org/llama-ui/constants';
+ 	import * as AlertDialog from '@ggml-org/llama-ui/ui/alert-dialog';
+@@ -379,4 +380,5 @@
+ 
+ {#snippet firstPage()}
++	<DevelopmentLog />
+ 	<InsetList class="grid grid-cols-3 gap-3 p-3" title={SETTINGS_SHEET_TEXT.APPEARANCE}>
+ 		{#each SETTINGS_SHEET_THEMES as theme (theme.value)}
+--- a/src/lib/components/app/models/ModelsSelector/ModelsSelector.svelte
++++ b/src/lib/components/app/models/ModelsSelector/ModelsSelector.svelte
+@@ -1,3 +1,5 @@
+ <script lang="ts">
++	import { ChevronDown as ModelChevron } from '@lucide/svelte';
++	import { useControls } from '#lib/research/controls.ts';
+ 	import ModelLoadHighlight from '../ModelLoadHighlight.svelte';
+ 	import ModelsSelectorReasoningBadge from './ModelsSelectorReasoningBadge.svelte';
+@@ -35,4 +37,7 @@
+ 	import { untrack } from 'svelte';
+ 
++	// The Qwen composer already has a separate thinking button on phones.
++	const chatControls = useControls();
++
+ 	interface Props {
+ 		/** Model to show, when the caller owns it, e.g. the model of one message. */
+@@ -296,5 +301,5 @@
+ 
+ 			<!-- in the model's column -->
+-			{#if showReasoning}
++			{#if showReasoning && !chatControls?.active}
+ 				<ModelsSelectorReasoningBadge />
+ 			{/if}
+@@ -382,4 +387,10 @@
+ 		/>
+ 	{/if}
++{:else if chatControls?.active && showReasoning && useGlobalSelection && ms.isCurrentModelInCache}
++	<button type="button" class="qwen-picker" aria-label="Choose model" aria-haspopup="dialog"
++		title="Qwen4 · Heretic v3 · Q8" disabled={disabled || ms.updating} onclick={chatControls.chooseModel}>
++		Qwen4 <ModelChevron size={13} aria-hidden="true" />
++	</button>
++	{#if !isMobile}<ChatFormActionReasoning />{/if}
+ {:else if isMobile}
+ 	<!-- a phone has no manager: the single model still gets the drawer, so its
+--- a/src/routes/+layout.svelte
++++ b/src/routes/+layout.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
+ 	import '../app.css';
++	import WorkspacePanel from '#lib/research/WorkspacePanel.svelte';
+ 	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
+ 	import {
+@@ -334,4 +335,6 @@
+ </script>
+ 
++<WorkspacePanel />
++
+ <svelte:head>
+ 	{#if settingsStore.config.customCss}
+--- a/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationHeader.svelte
++++ b/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationHeader.svelte
+@@ -1,4 +1,4 @@
+ <script lang="ts">
+-	import { PanelLeftClose, PanelLeftOpen, Search } from '@lucide/svelte';
++	import { PanelLeft, PanelLeftClose, PanelLeftOpen, Search } from '@lucide/svelte';
+ 	import { ActionIcon, Logo } from '#lib/components/app/index.ts';
+ 	import {
+@@ -50,6 +50,6 @@
+ 					: KEY_HOVER_FILL_CLASS}"
+ 			href={uiStore.isSidebarExpanded && !isLogoToggle ? resolve(ROUTES.START) : undefined}
+-			icon={showsToggleIcon ? (uiStore.isSidebarExpanded ? PanelLeftClose : PanelLeftOpen) : Logo}
+-			iconSize={showsToggleIcon ? TOGGLE_ICON_SIZE_CLASS : LOGO_SIZE_CLASS}
++			icon={showsToggleIcon ? (uiStore.isSidebarExpanded ? PanelLeftClose : PanelLeftOpen) : isLogoToggle ? PanelLeft : Logo}
++			iconSize={isLogoToggle ? TOGGLE_ICON_SIZE_CLASS : LOGO_SIZE_CLASS}
+ 			onclick={!uiStore.isSidebarExpanded || isLogoToggle ? onToggle : undefined}
+ 			size="lg"
+--- a/src/lib/components/app/chat/ChatScreen/ChatScreen.svelte
++++ b/src/lib/components/app/chat/ChatScreen/ChatScreen.svelte
+@@ -1,3 +1,6 @@
+ <script lang="ts">
++	import { toast } from 'svelte-sonner';
++	import { figureCommand, parseFigure } from '#lib/research/figure.ts';
++	import { modelsStore } from '#lib/stores/models/index.svelte.ts';
+ 	import ChatScreenActionScrollDown from './ChatScreenActionScrollDown.svelte';
+ 	import ChatScreenDialogsAndAlerts from './ChatScreenDialogsAndAlerts.svelte';
+@@ -149,8 +152,24 @@
+ 		attachments: DatabaseMessageExtra[] = []
+ 	): Promise<boolean> {
++		// Arm image drafting exclusively on an explicit composer send, never
++		// when loading a URL, resuming, editing, or regenerating a message.
++		const figure = !serverStore.isRouterMode && modelsStore.singleModelName === 'qwen4-v3-q8' &&
++			figureCommand.test(message);
++		const owner = conversationsStore.activeConversation?.id;
++		const parsed = figure && parseFigure(message);
++		if (typeof parsed === 'string') {
++			toast.info(parsed);
++			return false;
++		}
++		if (figure && isCurrentConversationLoading) {
++			toast.info('Wait for this answer to finish before drafting a figure.');
++			return false;
++		}
+ 		const plainFiles = files ? $state.snapshot(files) : undefined;
+ 		const result = plainFiles
+ 			? await parseFilesToMessageExtras(plainFiles, activeModel.activeModelId ?? undefined)
+ 			: undefined;
++
++		if (figure && owner !== conversationsStore.activeConversation?.id) return true;
+ 
+ 		if (result?.emptyFiles && result.emptyFiles.length > 0) {
+@@ -182,5 +201,5 @@
+ 
+ 		try {
+-			await chatStore.sendMessage(message, extras.length > 0 ? extras : undefined);
++			await chatStore.sendMessage(message, extras.length > 0 ? extras : undefined, figure);
+ 		} finally {
+ 			// the send ended without its message landing (it failed or was aborted)

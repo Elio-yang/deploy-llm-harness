@@ -44,3 +44,19 @@ node_modules/
 .codex-mcp-*/
 .research-*
 .DS_Store
+
+# Account-specific installations and model outputs
+/gh200/models-private/
+/gh200/multimodel-runtime/.local-root
+/gh200/multimodel-runtime/.verified-*
+/gh200/multimodel-runtime/.*.lock
+/gh200/multimodel-runtime/moss-native.sha256
+/gh200/multimodel-runtime/moss-native
+/workspace/deployment.json
+/terminal/web/xterm.*
+/terminal/web/addon-fit.js
+/terminal/web/qwen.svg
+/terminal/web/LICENSE-*.txt
+/web/preview*.png
+*.part
+*.whl

@@ -1,13 +1,14 @@
 # Authenticated browser terminal
 
-The terminal runs an interactive Bash shell as your SSH account. Enable it only for your own session on a trusted laptop. Llama Chat opens a separate browser tab and never receives the password.
+The terminal runs an interactive Bash shell as your SSH account. Enable it only for your own session on a trusted laptop. The chat sidebar embeds the terminal login page from a separate origin. Enter the temporary credentials only there.
 
 ## One-time setup on the Linux host
 
-From the repository root, install the pinned ttyd and Caddy builds into the ignored runtime directory. The installer checks SHA-256 before installing. The optional smoke test exercises a real shell under a disposable home through private Unix sockets.
+From the repository root, install the pinned ttyd and Caddy builds into the ignored runtime directory. The second script installs the terminal UI assets. Both scripts check download hashes. The optional smoke test exercises a real shell under a disposable home through private Unix sockets.
 
 ```bash
 ./terminal/install.sh
+./terminal/vendor-web.sh
 python3 -B terminal/smoke.py
 id -u
 pwd
@@ -31,7 +32,7 @@ ssh -t -o ExitOnForwardFailure=yes -o ServerAliveInterval=60 \
   "$REMOTE" "$PROJECT/terminal/start.sh"
 ```
 
-Use `CHAT=8080` and `TERM_PORT=18082` for x86-64. Keep the SSH window open. Visit the chat URL using `127.0.0.1`, click **Terminal**, and sign in as **terminal** with the temporary password printed in that SSH window. The **?** button opens setup help. Do not save the password.
+Use `CHAT=8080` and `TERM_PORT=18082` for x86-64. Keep the SSH window open. Visit the chat URL using `127.0.0.1`, click **Terminal**, and sign in as **terminal** with the temporary password printed in that SSH window. Do not save the password.
 
 The shell starts in `~/qwen-work`. Run one terminal tab per host. Type `exit` to leave the shell and press Enter or Ctrl+C in the SSH window to close forwarding and remove both sockets. This leaves the inference service running.
 

@@ -14,6 +14,8 @@ import time
 
 BIN = Path(__file__).resolve().parents[1] / "runtime/terminal" / platform.machine()
 PORTS = {"aarch64": 18081, "x86_64": 18082}
+WEB = Path(__file__).resolve().parent / "web"
+CHAT_PORTS = {18081: 18080, 18082: 8080}
 
 
 def private_dir(path):
@@ -22,9 +24,12 @@ def private_dir(path):
         raise RuntimeError(f"Expected a private directory owned by this user: {path}")
 
 
-def config(folder, port, hashed):
-    # The reverse proxy only listens on a Unix socket. The port here names
-    # the browser's loopback origin, and is never bound on the remote host.
+def config(folder, port, hashed, token):
+    # The random token stays in the gateway and authenticated browser memory.
+    # Match the forwarded Host including its port so other origins cannot
+    # use DNS rebinding to open a terminal. No TCP listener is created.
+    host = f"127.0.0.1:{port}"
+    chat = f"http://127.0.0.1:{CHAT_PORTS[port]}"
     return f"""
 {{
     admin off
@@ -36,29 +41,65 @@ def config(folder, port, hashed):
 }}
 http://:{port} {{
     bind unix/{folder}/terminal.sock|0600
-    @foreign not host 127.0.0.1
-    @cross {{
-        header Origin *
-        not header Origin http://127.0.0.1:{port}
+    @foreign not header Host {host}
+    @ready {{
+        method GET
+        path /ready
+        header Origin {chat}
     }}
-    @badmethod not method GET
+    @login {{
+        method POST
+        path /session
+        header Origin http://{host}
+    }}
+    @terminal {{
+        method GET
+        path /ws
+        header Origin http://{host}
+        header Upgrade websocket
+        header_regexp Sec-WebSocket-Protocol `^tty, *session[.]{token}$`
+    }}
+    @assets {{
+        method GET HEAD
+        path / /index.html /terminal.js /terminal.css /xterm.css /xterm.js /addon-fit.js /qwen.svg /LICENSE-xterm.txt /LICENSE-addon-fit.txt /LICENSE-lobe-icons.txt
+    }}
     route {{
         header {{
             Cache-Control "no-store"
-            X-Frame-Options "DENY"
-            Content-Security-Policy "frame-ancestors 'none'; base-uri 'none'"
+            Content-Security-Policy "default-src 'none'; frame-ancestors {chat}; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://{host}; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
             Referrer-Policy "no-referrer"
+            X-Content-Type-Options nosniff
         }}
         respond @foreign 403
-        respond @cross 403
-        respond @badmethod 405
-        basic_auth {{
-            terminal {hashed}
+        handle @ready {{
+            header Access-Control-Allow-Origin {chat}
+            respond 204
         }}
-        reverse_proxy unix/{folder}/backend.sock {{
-            header_up -Authorization
-            header_up X-Terminal-User {{http.auth.user.id}}
+        handle @login {{
+            basic_auth {{
+                terminal {hashed}
+            }}
+            header Content-Type application/json
+            respond `{{"token":"{token}"}}` 200
         }}
+        handle @terminal {{
+            reverse_proxy unix/{folder}/backend.sock {{
+                header_up -Authorization
+                header_up -Cookie
+                header_up Sec-WebSocket-Protocol tty
+                header_up X-Terminal-User terminal
+            }}
+        }}
+        handle @assets {{
+            root * "{WEB}"
+            file_server
+        }}
+        respond 403
+    }}
+    handle_errors {{
+        header -WWW-Authenticate
+        header Cache-Control "no-store"
+        respond 403
     }}
 }}
 """.encode()
@@ -115,7 +156,7 @@ def session(runtime, port, home, control):
                         input=password.encode(), stdout=sp.PIPE, stderr=sp.DEVNULL,
                         timeout=20).stdout.decode().strip()
         # ttyd -c would expose plaintext in the process list. Instead require
-        # an identity header from the private gateway, which verifies Basic auth.
+        # the identity header from the gateway after it checks the WebSocket token.
         children.append(sp.Popen([
             BIN / "ttyd", "-i", backend, "-H", "X-Terminal-User", "-O",
             "-W", "-m", "1", "-d", "0", "--", "/bin/bash", "-i",
@@ -123,10 +164,10 @@ def session(runtime, port, home, control):
         wait_socket(backend, children[-1])
         children.append(sp.Popen([BIN / "caddy", "run", "--config", "-", "--adapter", "caddyfile"],
                                  stdin=sp.PIPE, env=gateway_env, **options))
-        children[-1].stdin.write(config(folder, port, hashed))
+        children[-1].stdin.write(config(folder, port, hashed, secrets.token_urlsafe(32)))
         children[-1].stdin.close()
         wait_socket(frontend, children[-1])
-        control.write(f"\nOpen http://127.0.0.1:{port}/ in your browser.\n"
+        control.write(f"\nOpen the chat Terminal panel or http://127.0.0.1:{port}/ and sign in.\n"
                       f"Username  terminal\nPassword  {password}\n"
                       "Keep this SSH window open. Press Enter or Ctrl+C here to stop.\n")
         control.flush()

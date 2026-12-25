@@ -1,0 +1,2 @@
+# Preserve context lines from the upstream unified diff.
+web/chat.patch -whitespace

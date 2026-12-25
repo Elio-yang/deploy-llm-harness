@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Qwen workspace</title>
+  <link rel="icon" href="/qwen.svg">
+  <link rel="stylesheet" href="/workspace.css">
+  <script defer src="/diff.min.js"></script>
+  <script defer src="/diff-view.js"></script>
+  <script defer src="/workspace.js"></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="modelsIcon" viewBox="0 0 24 24"><path d="m3 7 9-4 9 4-9 4Zm0 5 9 4 9-4M3 17l9 4 9-4"/></symbol>
+    <symbol id="chatIcon" viewBox="0 0 24 24"><path d="M7 18H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7l-5 3ZM7 9h10M7 13h6"/></symbol>
+    <symbol id="imageIcon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="M4 18l5-5 3 3 5-6 4 5"/></symbol>
+    <symbol id="mossIcon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 16V8l5 5 5-5v8"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3c3 2 6 3 8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6c2 0 5-1 8-3Zm-3 9 2 2 4-4"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="uploadIcon" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="refreshIcon" viewBox="0 0 24 24"><path d="M20 5v5h-5M4 19v-5h5M20 10a8.4 8.4 0 0 0-16 0M4 14a8.4 8.4 0 0 0 16 0"/></symbol>
+    <symbol id="edit" viewBox="0 0 24 24"><path d="m14 6 4 4m-1-7 4 4L8 20l-5 1 1-5Z"/></symbol>
+    <symbol id="trash" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="terminal" viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8 0h6"/></symbol>
+  </svg>
+
+  <div id="notice" role="status" aria-live="polite"></div>
+  <main id="locked" class="center">
+    <button id="close-login" class="icon" type="button" aria-label="Close workspace" title="Close workspace">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+    <div class="card">
+      <div class="brand"><img src="/qwen.svg" width="44" height="44" alt=""><svg aria-hidden="true"><use href="#folder"/></svg></div>
+      <h1>Qwen workspace</h1>
+      <p class="subtitle"><svg aria-hidden="true"><use href="#lock"/></svg>Private SSH · GH200</p>
+      <form id="signin" autocomplete="off" method="post" action="/login">
+        <label for="code">Workspace passcode</label>
+        <input id="code" type="password" autocomplete="off" maxlength="256" autocapitalize="none" spellcheck="false" placeholder="From your SSH window" required disabled>
+        <button class="primary" id="login" type="submit" disabled>Sign in <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      </form>
+      <p>Use the temporary passcode from the workspace launcher. Keep the SSH window open.</p>
+      <noscript>JavaScript is required to use this workspace.</noscript>
+    </div>
+  </main>
+
+  <main id="manager" hidden>
+    <header class="row">
+      <div class="badge"><svg aria-hidden="true"><use id="manager-symbol" href="#folder"/></svg></div>
+      <div class="grow"><h1 id="manager-title">Project files</h1><p id="chat-label"></p></div>
+      <button id="signout" class="subtle">Sign out</button>
+    </header>
+
+    <nav id="workspace-tabs" aria-label="Workspace view">
+      <button type="button" id="tab-files" aria-pressed="true">
+        <svg aria-hidden="true"><use href="#folder"/></svg> Files
+      </button>
+      <button type="button" id="tab-models" aria-pressed="false" aria-controls="studio">
+        <svg aria-hidden="true"><use href="#modelsIcon"/></svg> Models
+      </button>
+    </nav>
+
+    <section id="studio" hidden aria-label="Private models">
+      <div class="model-options" role="group" aria-label="Select a private model">
+        <button type="button" id="model-mistral" aria-pressed="true">
+          <svg aria-hidden="true"><use href="#chatIcon"/></svg>Mistral 5 Nano
+        </button>
+        <button type="button" id="model-image" aria-pressed="false">
+          <svg aria-hidden="true"><use href="#imageIcon"/></svg>Qwen-Image
+        </button>
+        <button type="button" id="model-moss" aria-pressed="false" title="MOSS Image Uncensored Q8">
+          <svg aria-hidden="true"><use href="#mossIcon"/></svg>MOSS Uncensored
+        </button>
+      </div>
+      <div class="row model-state">
+        <div id="studio-status" class="grow" role="status"></div>
+        <button type="button" id="studio-refresh" class="icon" aria-label="Refresh model status" title="Refresh model status">
+          <svg aria-hidden="true"><use href="#refreshIcon"/></svg>
+        </button>
+        <button type="button" id="studio-clear" class="subtle">Clear</button>
+      </div>
+      <div id="studio-output" tabindex="0" role="region" aria-label="Private model output">
+        <div id="studio-empty">
+          <svg aria-hidden="true"><use id="studio-symbol" href="#chatIcon"/></svg>
+          <h2 id="studio-name">Mistral 5 Nano</h2>
+          <p id="studio-description"></p>
+        </div>
+        <div id="studio-text" role="log" aria-label="Recent messages"></div>
+        <figure id="studio-figure" hidden>
+          <img id="studio-image" alt="Generated image">
+          <figcaption id="studio-caption"></figcaption>
+          <p id="image-result" hidden></p>
+          <button type="button" id="save-image"><svg aria-hidden="true"><use href="#download"/></svg>Save PNG</button>
+        </figure>
+      </div>
+      <div class="studio-compose">
+        <p id="figure-note" hidden>Qwen4 draft · Review and edit before generating.</p>
+        <textarea id="studio-prompt" aria-label="Private model prompt" aria-describedby="prompt-size" rows="3" autocomplete="off" spellcheck="false" placeholder="Message Mistral…" maxlength="65536"></textarea>
+        <details id="image-options" hidden open>
+          <summary>Options <span id="image-summary"></span></summary>
+          <div class="image-fields">
+            <label>Aspect<select id="studio-aspect" autocomplete="off"></select></label>
+            <label>Steps<input id="studio-steps" inputmode="numeric" autocomplete="off" list="step-presets" aria-describedby="steps-error" required></label>
+            <label>Seed<input id="studio-seed" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Auto" aria-describedby="seed-error"></label>
+          </div>
+          <datalist id="step-presets"></datalist>
+          <p id="steps-error" role="alert" hidden></p>
+          <p id="seed-error" role="alert" hidden></p>
+        </details>
+        <div class="row studio-actions">
+          <label for="studio-effort" id="studio-effort-label">Thinking</label>
+          <select id="studio-effort" autocomplete="off">
+            <option value="low">Low</option>
+            <option value="high" selected>High</option>
+            <option value="max">Max</option>
+          </select>
+          <span id="prompt-size" class="grow" title="UTF-8 prompt size"></span>
+          <button type="button" id="studio-send" class="primary">Send</button>
+          <button type="button" id="studio-cancel" class="danger" hidden>Stop</button>
+        </div>
+      </div>
+      <p id="studio-privacy">No project tools. Clears on chat switch or sign out.</p>
+      <div id="studio-consent">
+        <p><strong id="selected-model" hidden></strong>Using the GPU may pause Qwen4 for everyone until this request finishes.</p>
+        <div id="studio-decision" class="row" hidden>
+          <button type="button" id="studio-back">Back</button>
+          <button type="button" id="studio-confirm" class="primary">Run on GPU</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="new-project" class="center" hidden>
+      <div>
+        <div class="badge hero"><svg aria-hidden="true"><use href="#folder"/></svg></div>
+        <h2>Start a project</h2>
+        <p>Files stay in a private folder on the server for this chat, even after you close the browser. You can delete the folder here.</p>
+        <p>You choose how Qwen may use files and commands. Every action requires approval by default.</p>
+        <button id="create" class="primary">Create workspace</button>
+      </div>
+    </section>
+
+    <section id="existing" hidden>
+      <div class="permission">
+        <div class="row">
+          <svg aria-hidden="true"><use href="#shield"/></svg>
+          <strong id="permission-label">Qwen disconnected</strong>
+        </div>
+        <div class="access-options">
+          <div>
+            <label class="policy-label" for="engine">Agent engine</label>
+            <select id="engine" aria-describedby="engine-note" autocomplete="off">
+              <option value="native" selected>Qwen built-in</option>
+              <option value="opencode">OpenCode</option>
+            </select>
+          </div>
+          <div>
+            <label class="policy-label" for="policy">Model permissions</label>
+            <select id="policy" aria-describedby="permission-text" autocomplete="off">
+              <option value="ask" selected>Ask every time</option>
+              <option value="read">Read only</option>
+              <option value="changes">Ask before changes</option>
+            </select>
+          </div>
+        </div>
+        <p id="engine-note" hidden>OpenCode runs Qwen for this project only. Web Search stays off.</p>
+        <p id="permission-text"></p>
+        <button id="revoke" hidden>Ask before each action</button>
+        <button id="disconnect" hidden>Disconnect</button>
+      </div>
+      <div class="row toolbar">
+        <strong id="file-count" class="grow">Files</strong>
+        <button id="refresh" class="icon" title="Refresh files" aria-label="Refresh files"><svg aria-hidden="true"><use href="#refreshIcon"/></svg></button>
+        <button class="icon" id="new-text" title="New text file" aria-label="New text file">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M9 14h6m-3-3v6"/></svg>
+        </button>
+        <button id="pick-file"><svg aria-hidden="true"><use href="#uploadIcon"/></svg>Upload</button>
+        <input id="upload" type="file" hidden>
+      </div>
+      <details id="changes" hidden>
+        <summary></summary>
+        <ul id="changed"></ul>
+        <div id="last-patch" dir="ltr" hidden></div>
+      </details>
+      <div id="files">
+        <ul id="rows"></ul>
+        <div id="empty" hidden>
+          <svg aria-hidden="true"><use href="#file"/></svg>
+          <strong>No files yet</strong>
+          <p>Upload a file or ask Qwen to create one.</p>
+        </div>
+      </div>
+      <div id="meter">
+        <progress value="0" max="16777216" aria-label="Storage used"></progress>
+        <div class="row"><span class="grow" id="usage"></span><span>8 MiB per file</span></div>
+      </div>
+    </section>
+    <footer class="row">
+      <button id="delete-project" class="danger subtle" hidden>Delete project</button>
+      <div class="grow"></div>
+      <button id="done">Done</button>
+      <button id="connect" class="primary" hidden>Connect to chat</button>
+    </footer>
+  </main>
+
+  <main id="editor" hidden>
+    <h2 id="editor-title"></h2>
+    <p id="editor-info"></p>
+    <label id="path-label" for="path">File path</label>
+    <input id="path" spellcheck="false" autocomplete="off" autocapitalize="none">
+    <p id="editor-hint"></p>
+    <textarea id="contents" aria-label="Text file contents" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="65536" wrap="off" hidden></textarea>
+    <pre id="preview" tabindex="0" hidden></pre>
+    <footer class="row">
+      <button id="back">Cancel</button>
+      <button id="edit-text" hidden>Edit text</button>
+      <button id="save" class="primary">Save</button>
+    </footer>
+  </main>
+
+  <main id="approval" hidden>
+    <div class="row">
+      <div class="badge"><svg aria-hidden="true"><use id="action-icon" href="#terminal"/></svg></div>
+      <div class="grow"><h2 id="action-title"></h2><p id="action-location"></p></div>
+    </div>
+    <p id="impact"></p>
+    <pre id="proposed" dir="ltr" tabindex="0"></pre>
+    <div id="blocks" tabindex="0" dir="ltr" aria-label="Proposed changes" hidden></div>
+    <label class="row trust" id="trust"><input type="checkbox" id="allow-run">Allow commands and file changes for this response</label>
+    <p class="footnote" id="trust-note">This permission ends when Qwen finishes or you stop the response. You can revoke it from Project files.</p>
+    <footer class="row"><button id="deny">Deny</button><button id="approve" class="primary">Run once</button></footer>
+  </main>
+  <template id="file-row">
+    <li class="row">
+      <button data-action="preview" class="filename subtle"><svg aria-hidden="true"><use href="#file"/></svg><span></span></button>
+      <small></small>
+      <button class="icon" data-action="download"><svg aria-hidden="true"><use href="#download"/></svg></button>
+      <button class="icon" data-action="rename"><svg aria-hidden="true"><use href="#edit"/></svg></button>
+      <button class="icon warn" data-action="delete"><svg aria-hidden="true"><use href="#trash"/></svg></button>
+    </li>
+  </template>
+</body>
+</html>

@@ -35,11 +35,11 @@ def welcome(page):
     for label in ("Qwen4", "llama.cpp", "NVIDIA GH200", "Deployed by Yang"):
         assert label in labels, label
     assert panel.locator("img").evaluate_all("a => a.length === 3 && a.every(i => i.complete && i.naturalWidth > 0)")
-    link = page.locator("#yang-terminal a")
-    assert link.is_visible() and link.get_attribute("href") == "http://127.0.0.1:18081/"
-    assert link.get_attribute("target") == "_blank"
-    assert {"noopener", "noreferrer"} <= set(link.get_attribute("rel").split())
-    setup = page.locator("#yang-terminal button")
+    toggle = page.locator("#yang-open")
+    assert toggle.is_visible() and toggle.get_attribute("aria-controls") == "yang-dock"
+    assert toggle.get_attribute("aria-expanded") == "false"
+    assert page.locator("#yang-terminal").get_attribute("data-port") == "18081"
+    setup = page.locator("#yang-help")
     assert setup.is_visible() and setup.inner_text().strip() == "?"
     setup.click()
     info = page.locator("#yang-info")
@@ -47,7 +47,7 @@ def welcome(page):
     assert "SSH" in info.inner_text() and "password" in info.inner_text()
     page.keyboard.press("Escape")
     info.wait_for(state="hidden")
-    print("PASS welcome labels, icons, loopback terminal URL, separate SSH help", flush=True)
+    print("PASS welcome labels, icons, terminal panel, SSH help", flush=True)
 
 
 def send(page, prompt, answer):

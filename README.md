@@ -10,11 +10,15 @@ Run Qwen4 Heretic v3 Q8 on Linux, open Llama Chat from a laptop, and point Codex
 
 Both servers use [llama.cpp b13368](https://github.com/ggml-org/llama.cpp/tree/b13368), alias `qwen4-v3-q8` and default reasoning effort `xhigh`. Each window includes the prompt and generated tokens. A million-token prefill can delay another request. [See what the benchmark measured](gh200/README.md#measurements).
 
+### Browser tools
+
+The [workspace guide](workspace/README.md) covers the combined Mac tunnel, project sidebar, OpenCode adapter, full-text reader and GH200 image previews. Use `/figure` to draft a prompt with Qwen4, then review it before allocating the GPU. Qwen Image and MOSS each accept up to 16,384 UTF-8 bytes. See the [development log](STATUS.md) for feature status.
+
 ## 1. Prepare a Linux inference host
 
 Use a trusted account on a host where you have permission to run inference. The server binds to loopback without an API key. **Other accounts on that machine may be able to reach it.** Keep SSH forwards on loopback. The optional authenticated terminal is a separate service.
 
-Install Git, Bash, Python 3.10+ with venv, a C++ compiler, CMake, Ninja, curl, file, OpenSSL, iproute2 and tmux. For GH200, use an available GPU 0 with the CUDA toolkit at `/usr/local/cuda-13.5`. The reference needs roughly 90 GiB of HBM and 23 GiB of host memory at runtime. The CPU configuration needs enough memory for both model parts, context caches and working buffers.
+Install Git, Bash, Python 3.10+ with venv, a C++ compiler, CMake, Ninja, curl, file, OpenSSL, iproute2 and tmux. Building the browser UI also requires Node.js 24, npm and GNU patch. For GH200, use an available GPU 0 with the CUDA toolkit at `/usr/local/cuda-13.5`. The reference needs roughly 90 GiB of HBM and 23 GiB of host memory at runtime. The CPU configuration needs enough memory for both model parts, context caches and working buffers.
 
 ```bash
 git clone https://github.com/Elio-yang/deploy-llm-harness.git
